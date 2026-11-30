@@ -21,6 +21,12 @@
 
 ---
 
+## 🎥 Simulation & Telemetry Demo Video
+
+▶️ **Watch the full demo on YouTube:** [https://youtu.be/2VK8ZXRtPoI](https://youtu.be/2VK8ZXRtPoI)
+
+---
+
 ## 🏁 Competition Requirements
 
 > **Challenge 1 — Static Obstacle Challenge** | **Challenge 2 — Dynamic Obstacle Challenge (Robot Overtaking)**

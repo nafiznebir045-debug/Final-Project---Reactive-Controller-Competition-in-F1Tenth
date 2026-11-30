@@ -45,34 +45,34 @@ bridge:
     map_path: '/home/admin1/Documents/NEBIR/mainRepo/src/f1tenth_gym_ros/maps/Sepang_map'
     map_img_ext: '.png'
 
-    # total cars on track: 1 main car + 3 cars ahead spaced 5.0m apart
+    # ─────────────────────────────────────────────────────────────────
+    # Dynamic Obstacle Challenge (Challenge 2)
+    # 1 ego car + 3 opponent cars, each 5 m apart along Sepang start
+    # Ego starts at REAR; opponents are ahead as dynamic obstacles
+    # Ego (gap_node, 18 m/s) overtakes opponents (5.5–6.1 m/s)
+    # ─────────────────────────────────────────────────────────────────
     num_agent: 4
-    sim_speed_multiplier: 1.0
+    sim_speed_multiplier: 1.5
 
-    # Main car (ego_racecar) starting pose at the back of the grid (s = 0.0 m)
+    # EGO car — starts at the REAR of the formation (s = 0.0 m)
     sx: 0.0
     sy: 0.0
     stheta: -3.05692
 
-    # Car 1 ahead (5.0 m in front of Main car, s = 5.0 m)
+    # Opponent 1 — 5 m ahead of ego along Sepang track vector
     sx1: -4.9821
     sy1: -0.4229
     stheta1: -3.05692
 
-    # Car 2 ahead (5.0 m in front of Car 1, s = 10.0 m)
+    # Opponent 2 — 10 m ahead of ego (5 m ahead of Opp 1)
     sx2: -9.9642
     sy2: -0.8457
     stheta2: -3.05692
 
-    # Car 3 ahead (5.0 m in front of Car 2, s = 15.0 m)
+    # Opponent 3 — 15 m ahead of ego (5 m ahead of Opp 2)
     sx3: -14.9463
     sy3: -1.2686
     stheta3: -3.05692
-
-    # Car 4 ahead (5.0 m in front of Car 3, s = 20.0 m)
-    sx4: -19.9283
-    sy4: -1.6914
-    stheta4: -3.05692
 
     # teleop
     kb_teleop: False

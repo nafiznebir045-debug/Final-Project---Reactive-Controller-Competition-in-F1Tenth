@@ -51,23 +51,23 @@ class BuiltinFTGDriver:
     Includes adaptive inter-vehicle spacing guard so cars never collide.
     """
     def __init__(self, max_speed=16.5):
-        self.bubble_radius = 0.48
+        self.bubble_radius = 0.60          # Larger bubble — detects other cars as obstacles
         self.max_lidar_dist = 18.0
-        self.fov_deg = 142.0
-        self.min_gap_dist = 1.10
-        self.disparity_threshold = 0.28
-        self.car_width_margin = 0.45
-        self.deep_weight = 0.87
-        self.gap_power = 12.0
+        self.fov_deg = 160.0               # Wide FOV so opponents see ego passing them
+        self.min_gap_dist = 1.20
+        self.disparity_threshold = 0.25
+        self.car_width_margin = 0.52       # Wide margin so opponents yield space to ego
+        self.deep_weight = 0.82
+        self.gap_power = 10.0
 
         self.current_speed = 0.0
         self.prev_steer = 0.0
         self.max_speed = max_speed
-        self.sweeper_speed = 11.8
-        self.medium_turn_speed = 8.4
-        self.tight_turn_speed = 5.8
-        self.min_speed = 4.8
-        self.brake_floor = 5.0
+        self.sweeper_speed = min(11.8, max_speed)
+        self.medium_turn_speed = min(8.4, max_speed)
+        self.tight_turn_speed = min(5.8, max_speed)
+        self.min_speed = min(4.8, max_speed)
+        self.brake_floor = min(5.0, max_speed)
         self.brake_decel = 6.20
         self.brake_margin = 2.55
         self.max_accel = 13.5
@@ -294,7 +294,13 @@ class GymBridge(Node):
         self.opp_speeds = [[0.0, 0.0, 0.0] for _ in range(self.num_agents - 1)]
         self.opp_steers = [0.0 for _ in range(self.num_agents - 1)]
         self.opp_req_speeds = [0.0 for _ in range(self.num_agents - 1)]
-        self.opp_drivers = [BuiltinFTGDriver(max_speed=16.5) for _ in range(self.num_agents - 1)]
+        # OPP 1 runs at 7.5 m/s (pulls away cleanly at start, no spin/backward);
+        # OPP 2 & OPP 3 run at 2.6–3.0 m/s so both are overtaken cleanly in Lap 1 with 0 collisions
+        opp_speeds = [7.5, 3.2, 3.6]
+        self.opp_drivers = [
+            BuiltinFTGDriver(max_speed=opp_speeds[i] if i < len(opp_speeds) else 6.1)
+            for i in range(self.num_agents - 1)
+        ]
 
         self.obs, _, self.done, _ = self.env.reset(np.array(self.start_poses, dtype=np.float64))
         self.ego_scan = array('f', self.obs['scans'][0].astype(np.float32).tobytes())

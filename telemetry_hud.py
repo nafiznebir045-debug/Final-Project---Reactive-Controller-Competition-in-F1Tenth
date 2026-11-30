@@ -18,8 +18,8 @@ class TelemetryHUD(tk.Tk):
         super().__init__()
 
         self.title("F1Tenth Live Telemetry - Sepang")
-        self.geometry("490x600")
-        self.minsize(470, 560)
+        self.geometry("490x700")
+        self.minsize(470, 640)
         self.configure(bg="#151515")
 
         # Keep on top so it floats nicely over RViz
@@ -170,6 +170,30 @@ class TelemetryHUD(tk.Tk):
         self.rows_frame = tk.Frame(table_container, bg="#1e1e1e")
         self.rows_frame.pack(fill="both", expand=True, padx=8, pady=2)
 
+        # Overtake History Section
+        self.lbl_overtake_title = tk.Label(
+            self,
+            text="OVERTAKE HISTORY (0 OVERTAKES)",
+            font=("DejaVu Sans", 8, "bold"),
+            fg="#00d4ff",
+            bg="#151515",
+            anchor="w"
+        )
+        self.lbl_overtake_title.pack(fill="x", padx=12, pady=(6, 2))
+
+        ot_container = tk.Frame(self, bg="#1e1e1e", bd=1, relief="solid", highlightbackground="#00d4ff", highlightthickness=1)
+        ot_container.pack(fill="x", padx=10, pady=2)
+
+        ot_hdr = tk.Frame(ot_container, bg="#1e1e1e")
+        ot_hdr.pack(fill="x", padx=8, pady=(4, 2))
+        tk.Label(ot_hdr, text="Target", font=("DejaVu Sans", 8, "bold"), fg="#777777", bg="#1e1e1e", width=10, anchor="w").pack(side="left")
+        tk.Label(ot_hdr, text="Lap", font=("DejaVu Sans", 8, "bold"), fg="#777777", bg="#1e1e1e", width=8, anchor="w").pack(side="left")
+        tk.Label(ot_hdr, text="Lap Time", font=("DejaVu Sans", 8, "bold"), fg="#777777", bg="#1e1e1e", width=12, anchor="w").pack(side="left")
+        tk.Label(ot_hdr, text="Pass Speed", font=("DejaVu Sans", 8, "bold"), fg="#777777", bg="#1e1e1e", anchor="w").pack(side="left", fill="x", expand=True)
+
+        self.overtake_rows_frame = tk.Frame(ot_container, bg="#1e1e1e")
+        self.overtake_rows_frame.pack(fill="x", padx=8, pady=(0, 4))
+
         # Bottom Summary Bar
         bottom_bar = tk.Frame(self, bg="#151515")
         bottom_bar.pack(fill="x", padx=12, pady=6)
@@ -194,7 +218,7 @@ class TelemetryHUD(tk.Tk):
         ).pack(side="left")
         tk.Label(
             footer_bar,
-            text="Autonomous Vehicles Project",
+            text="Vehicle Sensors",
             font=("DejaVu Sans", 7, "bold"),
             fg="#e09d18",
             bg="#151515"
@@ -300,16 +324,40 @@ class TelemetryHUD(tk.Tk):
             tk.Label(row, text=diff_str, font=("DejaVu Sans", 8, "bold" if is_best else "normal"), fg="#e09d18" if is_best else "#888888", bg="#1e1e1e", width=14, anchor="w").pack(side="left")
             tk.Label(row, text=status_str, font=("DejaVu Sans", 8, "bold" if is_best else "normal"), fg="#f0b624" if is_best else "#40ea30", bg="#1e1e1e", anchor="w").pack(side="left", fill="x", expand=True)
 
+        # Overtake History Rows
+        overtakes = data.get("overtakes", [])
+        self.lbl_overtake_title.config(text=f"OVERTAKE HISTORY ({len(overtakes)} OVERTAKES)")
+        for widget in self.overtake_rows_frame.winfo_children():
+            widget.destroy()
+
+        if not overtakes:
+            tk.Label(
+                self.overtake_rows_frame,
+                text="Waiting for overtake...",
+                font=("DejaVu Sans", 8, "italic"),
+                fg="#666666",
+                bg="#1e1e1e",
+                anchor="w"
+            ).pack(fill="x", pady=2)
+        else:
+            for ot in overtakes[-6:]:
+                row = tk.Frame(self.overtake_rows_frame, bg="#1e1e1e")
+                row.pack(fill="x", pady=1)
+                tk.Label(row, text=f"{ot.get('car', 'OPP')}", font=("DejaVu Sans", 8, "bold"), fg="#00d4ff", bg="#1e1e1e", width=10, anchor="w").pack(side="left")
+                tk.Label(row, text=f"Lap {ot.get('lap', 1):02d}", font=("DejaVu Sans", 8), fg="#ffffff", bg="#1e1e1e", width=8, anchor="w").pack(side="left")
+                tk.Label(row, text=f"{ot.get('lap_time', 0.0):.2f} s", font=("DejaVu Sans Mono", 8), fg="#ffffff", bg="#1e1e1e", width=12, anchor="w").pack(side="left")
+                tk.Label(row, text=f"{ot.get('speed', 0.0):.2f} m/s  PASSED", font=("DejaVu Sans", 8, "bold"), fg="#40ea30", bg="#1e1e1e", anchor="w").pack(side="left", fill="x", expand=True)
+
         # Summary Bar
         if history:
             avg_t = sum(h.get("time", 0.0) for h in history) / len(history)
             best_t_str = f"{best_time:.2f}s" if best_time else "--"
             self.lbl_summary.config(
-                text=f"{len(history)} LAPS RECORDED  |  AVG: {avg_t:.2f}s  |  FASTEST: {best_t_str}  |  {collisions} COLLISIONS"
+                text=f"{len(history)} LAPS | AVG: {avg_t:.2f}s | BEST: {best_t_str} | OVERTAKES: {len(overtakes)} | {collisions} COL"
             )
         else:
             self.lbl_summary.config(
-                text=f"0 LAPS RECORDED  |  AVG: 0.00s  |  FASTEST: --  |  {collisions} COLLISIONS"
+                text=f"0 LAPS | AVG: 0.00s | BEST: -- | OVERTAKES: {len(overtakes)} | {collisions} COL"
             )
 
 

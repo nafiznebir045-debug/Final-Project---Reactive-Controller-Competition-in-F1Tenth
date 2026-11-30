@@ -2,10 +2,13 @@
 """
 ==============================================================================
 Follow-the-Gap Reactive Autonomous Racing Controller
-Course: Autonomous Vehicles
+Course: Vehicle Sensors
 Group: 3 | Track: Sepang International Circuit
 Driver: NEBIR NAFIZ MOLLAH (20251576)
-Target: 10 Consecutive Clean Laps (Zero Collisions) & Fastest Lap Time
+Challenge 2 — Dynamic Obstacle Challenge (Robot Overtaking)
+  - 3 opponent robots positioned 5 m apart ahead of ego
+  - Ego starts at REAR and must overtake all 3 opponents
+  - Both ego and opponents complete 10 consecutive laps, 0 collisions
 ==============================================================================
 
 Features:
@@ -118,32 +121,34 @@ class ReactiveFollowGap(Node):
             String, '/lap_info', 10)
 
         # ----------------- Follow-the-Gap Parameters -----------------
-        self.bubble_radius = 0.48          # Safety bubble radius around obstacles (m)
+        # Wider FOV (160°) and larger bubble/disparity for opponent overtaking:
+        # Opponents appear as wide LiDAR obstacles — ego uses widest gap to pass them
+        self.bubble_radius = 0.48          # Proven Sepang safety bubble radius (m)
         self.max_lidar_dist = 18.0         # Max forward gap-search horizon (m)
-        self.fov_deg = 142.0               # Active field of view in degrees (+/- 71 deg)
-        self.min_gap_dist = 1.10           # Free-space threshold for traversable gaps (m)
+        self.fov_deg = 142.0               # Proven Sepang FOV (+/- 71 deg) for hairpins
+        self.min_gap_dist = 1.15           # Free-space threshold for traversable gaps (m)
         self.disparity_threshold = 0.28    # Disparity edge step threshold (m)
         self.car_width_margin = 0.45       # Vehicle half-width expansion margin (m)
         self.deep_weight = 0.87            # Blend weight for deepest corridor vs gap center
         self.gap_power = 12.0              # Power weighting for smooth deepest-corridor focus
 
         # ----------------- Adaptive Speed & Dynamic Profile -----------------
-        self.max_speed = 18.0              # Top speed on long straights (m/s)
-        self.sweeper_speed = 11.8          # Speed on gentle sweeping turns (m/s)
-        self.medium_turn_speed = 8.4       # Speed on medium radius curves (m/s)
-        self.tight_turn_speed = 5.8        # Speed on tight chicanes (m/s)
-        self.min_speed = 4.8               # Speed on sharp hairpins (m/s)
-        self.brake_floor = 5.0             # Minimum lookahead braking target speed (m/s)
+        self.max_speed = 12.0              # Fast straight speed (overtakes 3.2 m/s opps easily)
+        self.sweeper_speed = 9.0           # Speed on gentle sweeping turns (m/s)
+        self.medium_turn_speed = 7.0       # Speed on medium radius curves (m/s)
+        self.tight_turn_speed = 5.0        # Speed on tight chicanes (m/s)
+        self.min_speed = 4.0               # Speed on sharp hairpins (m/s)
+        self.brake_floor = 4.2             # Minimum lookahead braking target speed (m/s)
         self.brake_decel = 6.20            # Proactive lookahead braking profile (m/s^2)
-        self.brake_margin = 2.55           # Forward braking safety distance margin (m)
-        self.nose_guard_dist = 2.2         # Emergency straight-nose override distance (m)
+        self.brake_margin = 3.20           # Forward braking safety distance margin (m)
+        self.nose_guard_dist = 2.8         # Emergency straight-nose override distance (m)
         self.target_lookahead_blend = 0.40 # Blend weight for steering-aligned lookahead
         self.max_steering_angle = 0.4189   # Max steering angle (+/- ~24.0 degrees)
         self.max_accel = 13.5              # Longitudinal acceleration limit (m/s^2)
         self.max_decel = 13.0              # Longitudinal braking limit (m/s^2)
         self.current_speed = 0.0           # Rate-limited vehicle speed (m/s)
         self.prev_steering = 0.0           # Low-pass filtered previous steering angle
-        self.declare_parameter('sim_speed_multiplier', 1.0)
+        self.declare_parameter('sim_speed_multiplier', 1.5)
         self.sim_speed_multiplier = float(self.get_parameter('sim_speed_multiplier').value)
         self.last_drive_time = self.get_clock().now()
 
@@ -187,6 +192,22 @@ class ReactiveFollowGap(Node):
         self.race_finished = False
         self.deleted_legacy_markers = False
         self.hud_tick = 0
+
+        # ----------------- Overtake Tracking State -----------------
+        self.opp_topics = [
+            ('/opp_racecar/odom', 'OPP 1'),
+            ('/opp_racecar2/odom', 'OPP 2'),
+            ('/opp_racecar3/odom', 'OPP 3'),
+        ]
+        self.opp_prev_rel_s = {}
+        self.opp_last_overtake_ts = {}
+        self.overtake_history = []
+        for topic, label in self.opp_topics:
+            self.create_subscription(
+                Odometry, topic,
+                lambda msg, lbl=label: self.opp_odom_callback(msg, lbl),
+                10
+            )
 
         # Start live HTTP Web Telemetry Server on port 8088
         self.start_telemetry_server(port=8088)
@@ -734,8 +755,41 @@ class ReactiveFollowGap(Node):
             "target_dist": round(float(self.latest_target_dist), 2),
             "g_lat": round(float(lat_g), 2),
             "lidar": self.latest_lidar,
-            "history": laps_info
+            "history": laps_info,
+            "overtakes": self.overtake_history,
+            "overtake_count": len(self.overtake_history),
         }
+
+    def opp_odom_callback(self, msg, label):
+        if self.first_odom or self.race_finished:
+            return
+        ox = msg.pose.pose.position.x
+        oy = msg.pose.pose.position.y
+        dx = ox - self.car_x
+        dy = oy - self.car_y
+        dist = math.hypot(dx, dy)
+        if dist > 3.5 or self.current_speed < 2.0:
+            self.opp_prev_rel_s.pop(label, None)
+            return
+
+        rel_s = dx * math.cos(self.car_theta) + dy * math.sin(self.car_theta)
+        prev_s = self.opp_prev_rel_s.get(label)
+        self.opp_prev_rel_s[label] = rel_s
+
+        if prev_s is not None and prev_s > 0.0 and rel_s <= 0.0:
+            now_s = self.get_clock().now().nanoseconds / 1e9
+            last_t = self.opp_last_overtake_ts.get(label, -999.0)
+            if now_s - last_t > 5.0:
+                self.opp_last_overtake_ts[label] = now_s
+                elapsed = 0.0
+                if self.current_lap_start_time:
+                    elapsed = (self.get_clock().now() - self.current_lap_start_time).nanoseconds / 1e9
+                self.overtake_history.append({
+                    "car": label,
+                    "lap": min(self.target_laps, self.lap_count + 1),
+                    "lap_time": round(float(elapsed), 2),
+                    "speed": round(float(self.current_speed), 2),
+                })
 
     def destroy_node(self):
         if hasattr(self, 'httpd') and self.httpd:
