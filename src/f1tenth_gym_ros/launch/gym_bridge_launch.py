@@ -21,14 +21,30 @@
 # SOFTWARE.
 
 from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, ExecuteProcess
+from launch.conditions import IfCondition
+from launch.substitutions import Command, LaunchConfiguration
 from launch_ros.actions import Node
-from launch.substitutions import Command
 from ament_index_python.packages import get_package_share_directory
 import os
 import yaml
 
 def generate_launch_description():
     ld = LaunchDescription()
+
+    record_bag_arg = DeclareLaunchArgument(
+        'record_bag',
+        default_value='false',
+        description='Whether to automatically record all ROS 2 topics to a rosbag'
+    )
+    bag_name_arg = DeclareLaunchArgument(
+        'bag_name',
+        default_value='f1tenth_run_01',
+        description='Name of the rosbag output folder'
+    )
+    ld.add_action(record_bag_arg)
+    ld.add_action(bag_name_arg)
+
     config = os.path.join(
         get_package_share_directory('f1tenth_gym_ros'),
         'config',
@@ -102,5 +118,15 @@ def generate_launch_description():
             remappings=[('/robot_description', desc_topic)]
         )
         ld.add_action(opp_pub)
+
+    # Optional auto-recording of all topics into rosbags/
+    rosbag_dir = os.path.expanduser('~/Documents/NEBIR/mainRepo/rosbags')
+    os.makedirs(rosbag_dir, exist_ok=True)
+    bag_process = ExecuteProcess(
+        cmd=['ros2', 'bag', 'record', '-a', '-o', [rosbag_dir, '/', LaunchConfiguration('bag_name')]],
+        output='screen',
+        condition=IfCondition(LaunchConfiguration('record_bag'))
+    )
+    ld.add_action(bag_process)
 
     return ld

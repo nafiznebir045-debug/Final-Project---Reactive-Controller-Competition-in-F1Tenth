@@ -15,6 +15,7 @@ cleanup() {
     pkill -f "map_server" 2>/dev/null || true
     pkill -f "lifecycle_manager" 2>/dev/null || true
     pkill -f "robot_state_publisher" 2>/dev/null || true
+    pkill -f "telemetry_hud" 2>/dev/null || true
     exit 0
 }
 trap cleanup SIGINT SIGTERM SIGHUP
@@ -26,11 +27,14 @@ pkill -f "rviz2" 2>/dev/null || true
 pkill -f "map_server" 2>/dev/null || true
 pkill -f "lifecycle_manager" 2>/dev/null || true
 pkill -f "robot_state_publisher" 2>/dev/null || true
+pkill -f "telemetry_hud" 2>/dev/null || true
 sleep 0.5
 
 # Ensure WSLg X11/Wayland display variables are set
 export DISPLAY="${DISPLAY:-:0}"
 export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
+export ROS_LOCALHOST_ONLY=1
+export ROS_DOMAIN_ID=42
 
 # Robustly resolve script location even if invoked through symlinks
 SOURCE="${BASH_SOURCE[0]}"
@@ -81,7 +85,7 @@ source "$SCRIPT_DIR/install/setup.bash"
 
 echo -e "\033[1;36m==============================================================\033[0m"
 echo -e "\033[1;32m🏎️   F1TENTH AUTONOMOUS RACING SIMULATION RUNNER\033[0m"
-echo -e "\033[1;37m    Group: 3 | Student: Nevir Nafiz Molla\033[0m"
+echo -e "\033[1;37m    Group: 3 | Student: NEBIR NAFIZ MOLLAH (20251576)\033[0m"
 echo -e "\033[1;37m    Track: Sepang International Circuit\033[0m"
 echo -e "\033[1;37m    Challenges: 10 Laps No Collision & Fastest Lap Time\033[0m"
 echo -e "\033[1;36m==============================================================\033[0m"
@@ -93,7 +97,14 @@ SIM_PID=$!
 # Allow simulator and RViz 3.5 seconds to initialize
 sleep 3.5
 
-echo -e "\n\033[1;32m[*] Starting Follow-the-Gap Controller with Live Telemetry Dashboard...\033[0m\n"
-ros2 run controllers gap_node
+echo -e "\n\033[1;32m[*] Starting Follow-the-Gap Controller...\033[0m\n"
+ros2 run controllers gap_node &
+GAP_PID=$!
 
-wait $SIM_PID
+sleep 1.0
+
+echo -e "\n\033[1;33m[*] Launching On-Screen Digital Telemetry HUD Window...\033[0m\n"
+python3 "$SCRIPT_DIR/telemetry_hud.py" &
+HUD_PID=$!
+
+wait $GAP_PID $SIM_PID

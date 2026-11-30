@@ -231,6 +231,7 @@ class GymBridge(Node):
             self.declare_parameter(f'stheta{idx}', dth)
 
         self.declare_parameter('kb_teleop', False)
+        self.declare_parameter('sim_speed_multiplier', 1.0)
 
         self.num_agents = int(self.get_parameter('num_agent').value)
         if self.num_agents < 1 or self.num_agents > 10:
@@ -423,18 +424,20 @@ class GymBridge(Node):
             self.sim_time_debt = 0.0
             return
 
+        multiplier = float(self.get_parameter('sim_speed_multiplier').value)
         if self.last_sim_wall_time is None:
             self.last_sim_wall_time = now_wall
-            steps_to_run = 1
+            steps_to_run = max(1, int(multiplier))
         else:
             dt_wall = min(0.05, max(0.0, now_wall - self.last_sim_wall_time))
             self.last_sim_wall_time = now_wall
-            self.sim_time_debt += dt_wall
+            self.sim_time_debt += dt_wall * multiplier
             steps_to_run = int(self.sim_time_debt / 0.01)
+            max_steps = max(3, int(multiplier * 3))
             if steps_to_run < 1:
                 steps_to_run = 1
-            elif steps_to_run > 2:
-                steps_to_run = 2
+            elif steps_to_run > max_steps:
+                steps_to_run = max_steps
             self.sim_time_debt = max(0.0, self.sim_time_debt - steps_to_run * 0.01)
 
         for _ in range(steps_to_run):

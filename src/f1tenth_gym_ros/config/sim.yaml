@@ -42,11 +42,12 @@ bridge:
     scan_beams: 1080
 
     # map parameters (Sepang International Circuit with 5 geometric obstacles)
-    map_path: '/mnt/d/nebirAssaignment/src/f1tenth_gym_ros/maps/Sepang_map'
+    map_path: '/home/admin1/Documents/NEBIR/mainRepo/src/f1tenth_gym_ros/maps/Sepang_map'
     map_img_ext: '.png'
 
-    # total cars on track: 1 main car (at the very back) + 4 cars ahead spaced 5.0m apart
-    num_agent: 5
+    # total cars on track: 1 main car + 3 cars ahead spaced 5.0m apart
+    num_agent: 4
+    sim_speed_multiplier: 1.0
 
     # Main car (ego_racecar) starting pose at the back of the grid (s = 0.0 m)
     sx: 0.0

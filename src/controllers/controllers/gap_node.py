@@ -4,7 +4,7 @@
 Follow-the-Gap Reactive Autonomous Racing Controller
 Course: Autonomous Vehicles
 Group: 3 | Track: Sepang International Circuit
-Driver: Nevir Nafiz Molla
+Driver: NEBIR NAFIZ MOLLAH (20251576)
 Target: 10 Consecutive Clean Laps (Zero Collisions) & Fastest Lap Time
 ==============================================================================
 
@@ -26,7 +26,11 @@ Features:
 """
 
 import sys
+import os
 import math
+import json
+import threading
+from http.server import HTTPServer, BaseHTTPRequestHandler
 import numpy as np
 import rclpy
 from rclpy.node import Node
@@ -46,6 +50,45 @@ def ccw(A, B, C):
 def segments_intersect(A, B, C, D):
     """Returns True if line segment AB intersects line segment CD."""
     return (ccw(A, C, D) != ccw(B, C, D)) and (ccw(A, B, C) != ccw(A, B, D))
+
+
+class TelemetryHTTPHandler(BaseHTTPRequestHandler):
+    node_ref = None
+
+    def do_GET(self):
+        if self.path.startswith('/telemetry'):
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.send_header('Cache-Control', 'no-cache')
+            self.end_headers()
+            data = self.node_ref.get_telemetry_dict() if self.node_ref else {"status": "waiting"}
+            self.wfile.write(json.dumps(data).encode('utf-8'))
+        else:
+            candidates = [
+                '/home/admin1/Documents/NEBIR/mainRepo/telemetry_dashboard.html',
+                '/home/admin1/Downloads/nebirAssaignment-main/telemetry_dashboard.html',
+            ]
+            html_path = None
+            for p in candidates:
+                if os.path.exists(p):
+                    html_path = p
+                    break
+
+            if html_path:
+                with open(html_path, 'rb') as f:
+                    content = f.read()
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/html; charset=utf-8')
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                self.wfile.write(content)
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+    def log_message(self, format, *args):
+        pass  # Quiet logging to keep terminal telemetry clean
 
 
 class ReactiveFollowGap(Node):
@@ -100,6 +143,8 @@ class ReactiveFollowGap(Node):
         self.max_decel = 13.0              # Longitudinal braking limit (m/s^2)
         self.current_speed = 0.0           # Rate-limited vehicle speed (m/s)
         self.prev_steering = 0.0           # Low-pass filtered previous steering angle
+        self.declare_parameter('sim_speed_multiplier', 1.0)
+        self.sim_speed_multiplier = float(self.get_parameter('sim_speed_multiplier').value)
         self.last_drive_time = self.get_clock().now()
 
         # ----------------- Sepang Start/Finish Line Detection -----------------
@@ -133,11 +178,18 @@ class ReactiveFollowGap(Node):
         self.prev_y = 0.0
         self.car_x = 0.0
         self.car_y = 0.0
+        self.car_theta = -3.057
+        self.latest_nose_dist = 12.0
+        self.latest_target_dist = 12.0
+        self.latest_lidar = []
         self.first_odom = True
         self.race_started = False
         self.race_finished = False
         self.deleted_legacy_markers = False
         self.hud_tick = 0
+
+        # Start live HTTP Web Telemetry Server on port 8088
+        self.start_telemetry_server(port=8088)
 
         # Periodic live telemetry & RViz HUD timer (5 Hz screen update)
         self.telemetry_timer = self.create_timer(0.2, self.publish_telemetry)
@@ -149,7 +201,7 @@ class ReactiveFollowGap(Node):
         print("\033[2J\033[H", end="")  # Clear screen and move to top
         print("=" * 72)
         print("🏎️   F1TENTH AUTONOMOUS RACING SYSTEM - LIVE CONTROLLER")
-        print("👨‍💻  Driver      : Nevir Nafiz Molla | Group 3")
+        print("👨‍💻  Driver      : NEBIR NAFIZ MOLLAH (20251576) | Group 3")
         print("📍  Circuit     : Sepang International Circuit")
         print(f"🎯  Target Goal : {self.target_laps} Consecutive Laps (0 Collisions) & Fastest Lap")
         print("⚡  Controller  : High-Speed Disparity-Extender FTG (18.0 m/s Top Speed)")
@@ -315,7 +367,7 @@ class ReactiveFollowGap(Node):
         """
         now = self.get_clock().now()
         dt = (now - self.last_drive_time).nanoseconds / 1e9
-        dt = max(0.005, min(0.05, dt))
+        dt = max(0.005, min(0.05, dt)) * self.sim_speed_multiplier
         self.last_drive_time = now
 
         # If race finished, bring car to a safe complete stop
@@ -377,6 +429,11 @@ class ReactiveFollowGap(Node):
         t_lo = max(0, target_idx - cone_half)
         t_hi = min(len(smoothed_ranges), target_idx + cone_half + 1)
         target_dist = float(np.min(smoothed_ranges[t_lo:t_hi]))
+        self.latest_nose_dist = float(nose_dist)
+        self.latest_target_dist = float(target_dist)
+        step_l = max(1, len(proc_ranges) // 36)
+        self.latest_lidar = [round(float(proc_ranges[i]), 2) for i in range(0, len(proc_ranges), step_l)]
+
         speed = self.calculate_speed(eff_steer, front_clearance, nose_dist, target_dist, dt)
 
         # Publish drive command
@@ -399,11 +456,18 @@ class ReactiveFollowGap(Node):
         y = data.pose.pose.position.y
         self.car_x = x
         self.car_y = y
+
+        q = data.pose.pose.orientation
+        siny_cosp = 2.0 * (q.w * q.z + q.x * q.y)
+        cosy_cosp = 1.0 - 2.0 * (q.y * q.y + q.z * q.z)
+        self.car_theta = math.atan2(siny_cosp, cosy_cosp)
+
         curr_time = self.get_clock().now()
 
         if self.first_odom:
             self.prev_x = x
             self.prev_y = y
+            self.prev_s = x * self.cos_heading + y * self.sin_heading
             self.first_odom = False
             self.current_lap_start_time = curr_time
             self.race_started = True
@@ -602,7 +666,7 @@ class ReactiveFollowGap(Node):
         print("🎉 10 CONSECUTIVE LAPS COMPLETED WITH ZERO COLLISIONS! 🎉")
         print("=" * 72)
         print("📍 Circuit        : Sepang International Circuit")
-        print("👨‍💻 Driver         : Nevir Nafiz Molla (Group 3)")
+        print("👨‍💻 Driver         : NEBIR NAFIZ MOLLAH (20251576) | Group 3")
         print(f"⚡ Fastest Lap    : {self.best_lap_time:.2f} s (Lap {self.best_lap_num})")
         print(f"⏱️  Average Lap    : {avg_time:.2f} s")
         print(f"🏁 Total Sim Time : {total_time:.2f} s")
@@ -615,6 +679,71 @@ class ReactiveFollowGap(Node):
         print("🛑 Vehicle safely brought to a complete stop at the finish line.")
         print("=" * 72 + "\n")
         sys.stdout.flush()
+
+    def start_telemetry_server(self, port=8088):
+        TelemetryHTTPHandler.node_ref = self
+        try:
+            self.httpd = HTTPServer(('0.0.0.0', port), TelemetryHTTPHandler)
+            self.http_thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+            self.http_thread.start()
+        except Exception as e:
+            self.get_logger().warn(f"Telemetry web server could not bind to port {port}: {e}")
+            self.httpd = None
+
+    def get_telemetry_dict(self):
+        elapsed = 0.0
+        if self.current_lap_start_time:
+            elapsed = (self.get_clock().now() - self.current_lap_start_time).nanoseconds / 1e9
+
+        laps_info = []
+        for i in range(len(self.lap_times)):
+            c = self.lap_collisions[i] if i < len(self.lap_collisions) else 0
+            laps_info.append({
+                "lap": i + 1,
+                "time": round(float(self.lap_times[i]), 2),
+                "collisions": c,
+                "is_best": (self.lap_times[i] == self.best_lap_time)
+            })
+
+        wheelbase = 0.33
+        lat_g = 0.0
+        if wheelbase > 0:
+            lat_g = (self.current_speed ** 2) * math.tan(self.prev_steering) / (wheelbase * 9.81)
+
+        return {
+            "status": "online",
+            "driver": "NEBIR NAFIZ MOLLAH(20251576)",
+            "group": "Group 3",
+            "lap": min(self.target_laps, self.lap_count + 1),
+            "target_laps": self.target_laps,
+            "lap_time": round(float(elapsed), 2),
+            "best_lap_time": round(float(self.best_lap_time), 2) if self.best_lap_time < 9999 else None,
+            "best_lap_num": self.best_lap_num,
+            "speed": round(float(self.current_speed), 2),
+            "speed_kmh": round(float(self.current_speed * 3.6), 1),
+            "steer_deg": round(float(math.degrees(self.prev_steering)), 1),
+            "steer_rad": round(float(self.prev_steering), 3),
+            "x": round(float(self.car_x), 2),
+            "y": round(float(self.car_y), 2),
+            "theta": round(float(self.car_theta), 2),
+            "total_distance": round(float(self.total_lap_distance), 1),
+            "collisions": self.collision_count,
+            "current_lap_collisions": self.current_lap_collisions,
+            "race_finished": self.race_finished,
+            "nose_dist": round(float(self.latest_nose_dist), 2),
+            "target_dist": round(float(self.latest_target_dist), 2),
+            "g_lat": round(float(lat_g), 2),
+            "lidar": self.latest_lidar,
+            "history": laps_info
+        }
+
+    def destroy_node(self):
+        if hasattr(self, 'httpd') and self.httpd:
+            try:
+                self.httpd.shutdown()
+            except Exception:
+                pass
+        super().destroy_node()
 
 
 def main(args=None):
